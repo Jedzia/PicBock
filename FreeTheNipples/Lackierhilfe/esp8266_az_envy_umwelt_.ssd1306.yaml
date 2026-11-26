@@ -1,0 +1,188 @@
+esphome:
+  name: esp8266-az-envy01
+  friendly_name: AZ-Envy Umweltsensor 1
+  platformio_options:
+    upload_speed: 115200
+  on_boot:
+    priority: -100
+    then:
+      - display.page.show: page_temp
+      - component.update: my_oled
+    
+esp8266:
+  board: esp12e
+  board_flash_mode: dout
+  
+# NETZWERK EINSTELLUNGEN
+wifi:
+  ssid: "Datenschlampe"
+  password: "7146995049681115"
+  fast_connect: true
+  output_power: 17dBm
+  
+  # Fallback-Hotspot für das Captive Portal
+  ap:
+    ssid: "AZ-Envy Fallback"
+    password: "fallbackpassword"
+
+captive_portal:
+
+# Serielles Logging abschalten, damit RX/TX für das Display frei sind
+logger:
+  baud_rate: 0
+
+# MODERNE NATIVE API
+api:
+  id: api_server
+  encryption:
+    key: "6Lg9sWqXhRjP9FmKbYv7JtZ3NxQ2w4eR1uD5v8xKzM0="
+
+ota:
+  - platform: esphome
+
+# MQTT Broker setup
+mqtt:
+  broker: 192.168.2.43
+  port: 1883
+  topic_prefix: umwelt/az_envy
+  keepalive: 60s
+  reboot_timeout: 0s
+
+# Zwei getrennte I2C-Busse (intern für SHT30, DTR/TX für OLED)
+i2c:
+  - id: bus_intern
+    sda: GPIO4
+    scl: GPIO5
+    scan: true
+  - id: bus_oled
+    sda: GPIO1 # TX-Pin
+    scl: GPIO3 # RX-Pin
+    scan: true
+
+# Onboard Status-LED (GPIO2, invertiert beim ESP8266)
+status_led:
+  pin:
+    number: GPIO2
+    inverted: true
+
+# Schriftarten für das OLED
+font:
+  - file: "gfonts://Roboto"
+    id: font_label
+    size: 10
+    glyphs: 'ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ& !'
+  - file: "gfonts://Roboto"
+    id: font_value
+    size: 20
+    glyphs: '0123456789.,°%C -'
+
+# Sensoren des AZ-Envy
+sensor:
+  # 1. Temperatur & Luftfeuchtigkeit (SHT30)
+  - platform: sht3xd
+    i2c_id: bus_intern
+    address: 0x44
+    update_interval: 15s
+    temperature:
+      name: "AZ-Envy Temperatur"
+      id: az_temp
+      filters:
+        - offset: -6.7
+    humidity:
+      name: "AZ-Envy Luftfeuchtigkeit"
+      id: az_hum
+
+  # 2. Luftqualität / Brennbare Gase & Rauch (MQ-2 an Pin A0)
+  - platform: adc
+    pin: A0
+    name: "AZ-Envy Luftqualität (Gas & Rauch)"
+    id: az_gas
+    update_interval: 5s
+    unit_of_measurement: "%"
+    icon: "mdi:molecule"
+    filters:
+      - multiply: 100.0
+      - sliding_window_moving_average:
+          window_size: 5
+          send_every: 1
+    # Schwellwert-Überwachung für den Alarm
+    on_value_range:
+      - above: 25.0
+        then:
+          - display.page.show: page_alarm
+          - component.update: my_oled
+      - below: 25.0
+        then:
+          - display.page.show: page_temp
+          - component.update: my_oled
+
+# Zeitsteuerung: 4s für normalen Wechsel (überspringt page_alarm), 1s für Alarm-Blinken
+interval:
+  - interval: 4s
+    then:
+      - if:
+          condition:
+            sensor.in_range:
+              id: az_gas
+              below: 25.0
+          then:
+            - display.page.show_next: my_oled
+            # Falls page_alarm erreicht wurde, direkt weiterspringen
+            - if:
+                condition:
+                  display.is_displaying_page: page_alarm
+                then:
+                  - display.page.show_next: my_oled
+            - component.update: my_oled
+
+  - interval: 1s
+    then:
+      - if:
+          condition:
+            sensor.in_range:
+              id: az_gas
+              above: 25.0
+          then:
+            - display.page.show: page_alarm
+            - component.update: my_oled
+
+# OLED Display: 50% Helligkeit + minütlicher Pixel-Shift
+display:
+  - platform: ssd1306_i2c
+    id: my_oled
+    i2c_id: bus_oled
+    model: "SSD1306 128x32"
+    address: 0x3C
+    contrast: 50%
+    update_interval: 10s
+    pages:
+      - id: page_alarm
+        lambda: |-
+          // Wechselt jede Sekunde zwischen invertiert (weißer Hintergrund) und normal
+          bool invert = (millis() / 1000) % 2 == 0;
+          if (invert) {
+            it.fill(COLOR_ON);
+            it.print(4, 1, id(font_label), COLOR_OFF, "WARNUNG! GAS&RAUCH");
+            it.printf(4, 11, id(font_value), COLOR_OFF, "%.1f %%", id(az_gas).state);
+          } else {
+            it.print(4, 1, id(font_label), "WARNUNG! GAS/RAUCH");
+            it.printf(4, 11, id(font_value), "%.1f %%", id(az_gas).state);
+          }
+      - id: page_temp
+        lambda: |-
+          int dx = (millis() / 60000) % 5;
+          int dy = (millis() / 60000) % 2;
+          it.print(dx, dy, id(font_label), "TEMPERATUR");
+          it.printf(dx, 11 + dy, id(font_value), "%.1f °C", id(az_temp).state);
+      - id: page_hum
+        lambda: |-
+          int dx = (millis() / 60000) % 5;
+          int dy = (millis() / 60000) % 2;
+          it.print(dx, dy, id(font_label), "LUFTFEUCHTE");
+          it.printf(dx, 11 + dy, id(font_value), "%.1f %%", id(az_hum).state);
+      - id: page_gas
+        lambda: |-
+          int dx = (millis() / 60000) % 5;
+          int dy = (millis() / 60000) % 2;
+          it.print(dx, dy, id(font_label), "GAS & RAUCH");
+          it.printf(dx, 11 + dy, id(font_value), "%.1f %%", id(az_gas).state);
