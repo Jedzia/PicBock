@@ -122,8 +122,8 @@ globals:
 
 # NETZWERK EINSTELLUNGEN
 wifi:
-  ssid: "Datenschlampe"
-  password: "7146995049681115"
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
   fast_connect: true     # Optimiert das Verbindungsverhalten im Prototyp-Modus
 
 # MODERNE NATIVE API MIT KORREKTEM 32-BYTE ENCRYPTION KEY
@@ -131,7 +131,7 @@ api:
   id: api_server  # <-- Macht das API-Objekt für den C++ Code erreichbar
   #password: "bauer"
   encryption:
-    key: "6Lg9sWqXhRjP9FmKbYv7JtZ3NxQ2w4eR1uD5v8xKzM0="
+    key: !secret api_encryption_key
 
 # UNLOCKS UPLOAD PROTOCOLS FOR THE COMPILER LAYER
 ota:
@@ -139,7 +139,7 @@ ota:
 
 # SMART HOME SCHNITTSTELLEN (MQTT)
 mqtt:
-  broker: 192.168.2.43
+  broker: !secret mqtt_broker
   port: 1883
   topic_prefix: garten/feuchtigkeit
   keepalive: 60s         # Hält die Socket-Verbindung dauerhaft im Prototyp-Modus offen
