@@ -129,7 +129,6 @@ wifi:
 # MODERNE NATIVE API MIT KORREKTEM 32-BYTE ENCRYPTION KEY
 api:
   id: api_server  # <-- Macht das API-Objekt für den C++ Code erreichbar
-  #password: "bauer"
   encryption:
     key: !secret api_encryption_key
 
